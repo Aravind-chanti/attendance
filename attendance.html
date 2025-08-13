@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Daily Attendance — Present / Absent</title>
+  <style>
+    :root{--bg:#f6f8fb;--card:#fff;--accent:#2563eb;--muted:#6b7280}
+    body{font-family:Inter,Segoe UI,Arial,Helvetica,sans-serif;margin:0;background:var(--bg);color:#111}
+    .wrap{max-width:980px;margin:28px auto;padding:20px}
+    .card{background:var(--card);border-radius:10px;padding:18px;box-shadow:0 6px 18px rgba(16,24,40,0.06)}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:6px 0 0;color:var(--muted)}
+    .controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+    input,button,select{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #e6e9ef}
+    button{cursor:pointer;background:var(--accent);color:white;border:none}
+    button.secondary{background:#fff;color:var(--accent);border:1px solid #c7d2fe}
+    .flex{display:flex;gap:10px;align-items:center}
+    table{width:100%;border-collapse:collapse;margin-top:14px}
+    th,td{padding:10px;border-bottom:1px solid #eef2ff;text-align:left}
+    th{background:#fbfdff}
+    .name-col{width:50%}
+    .pill{padding:6px 10px;border-radius:999px;font-size:13px}
+    .present{background:#dcfce7;color:#166534}
+    .absent{background:#fee2e2;color:#991b1b}
+    .small{font-size:13px;color:var(--muted)}
+    .list-actions{display:flex;gap:8px}
+    @media (max-width:640px){header{flex-direction:column;align-items:flex-start} .controls{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <div>
+          <h1>Daily Attendance</h1>
+          <p class="lead">Mark who is present or absent. Data saved in your browser (localStorage).</p>
+        </div>
+        <div class="flex">
+          <label class="small">Date</label>
+          <input type="date" id="datePicker" />
+        </div>
+      </header>
+
+      <div class="controls">
+        <div class="flex">
+          <input id="newName" placeholder="Add worker name (e.g. Ravi)" />
+          <button id="addBtn">Add</button>
+        </div>
+
+        <div class="flex">
+          <button id="markAllPresent" class="secondary">Mark All Present</button>
+          <button id="markAllAbsent" class="secondary">Mark All Absent</button>
+        </div>
+
+        <div class="flex list-actions" style="margin-left:auto">
+          <button id="exportCsv" class="secondary">Export CSV</button>
+          <button id="clearDay" class="secondary">Clear Today's Data</button>
+        </div>
+      </div>
+
+      <div id="tableWrap">
+        <table id="attendanceTable" aria-label="Attendance table">
+          <thead>
+            <tr>
+              <th class="name-col">Name</th>
+              <th>Status</th>
+              <th class="small">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+
+      <p class="small" style="margin-top:10px">Tip: Use the date picker to view or edit attendance for other dates. Data is stored per date in your browser.</p>
+    </div>
+  </div>
+
+  <script>
+    const datePicker = document.getElementById('datePicker');
+    const tbody = document.getElementById('tbody');
+    const newName = document.getElementById('newName');
+    const addBtn = document.getElementById('addBtn');
+    const exportCsv = document.getElementById('exportCsv');
+    const markAllPresent = document.getElementById('markAllPresent');
+    const markAllAbsent = document.getElementById('markAllAbsent');
+    const clearDay = document.getElementById('clearDay');
+
+    function toISODate(d){
+      const z = new Date(d);
+      z.setMinutes(z.getMinutes() - z.getTimezoneOffset());
+      return z.toISOString().slice(0,10);
+    }
+    datePicker.value = toISODate(new Date());
+    function storageKey(date){ return 'attendance_' + date; }
+    function loadForDate(date){
+      const raw = localStorage.getItem(storageKey(date));
+      let list = [];
+      try{ list = raw ? JSON.parse(raw) : [] }catch(e){ list = [] }
+      return list;
+    }
+    function saveForDate(date,list){
+      localStorage.setItem(storageKey(date), JSON.stringify(list));
+    }
+
+    const ADMIN_PASSWORD = "admin123";
+function requireAdminPassword() {
+    const pwd = prompt("Enter Admin Password:");
+    return pwd === ADMIN_PASSWORD;
+    }
+    function autoMarkAbsent() {
+      const today = toISODate(new Date());
+      const date = datePicker.value;
+      const list = loadForDate(date);
+      if (date < today) {
+        let updated = false;
+        list.forEach(worker => {
+          if (worker.present === null || worker.present === undefined) {
+            worker.present = false;
+            updated = true;
+          }
+        });
+        if (updated) {
+          saveForDate(date, list);
+        }
+      }
+    }
+
+    function render(){
+      const date = datePicker.value;
+      const list = loadForDate(date);
+      tbody.innerHTML = '';
+      if(list.length === 0){
+        const r = document.createElement('tr');
+        r.innerHTML = '<td colspan="3" class="small">No workers yet — add names above.</td>';
+        tbody.appendChild(r);
+        return;
+      }
+      list.forEach((item, idx) => {
+        const tr = document.createElement('tr');
+        const nameTd = document.createElement('td');
+        nameTd.textContent = item.name;
+        nameTd.style.fontWeight = '600';
+        const statusTd = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = 'pill ' + (item.present ? 'present' : 'absent');
+        pill.textContent = item.present ? 'Present' : 'Absent';
+        statusTd.appendChild(pill);
+
+        const actionsTd = document.createElement('td');
+        actionsTd.className = 'small';
+        const toggle = document.createElement('button');
+        toggle.textContent = item.present ? 'Mark Absent' : 'Mark Present';
+        toggle.className = 'secondary';
+        toggle.onclick = () => {
+          if (!item.present && date < toISODate(new Date())) {
+            if (!requireAdminPassword()) {
+              alert("Permission denied.");
+              return;
+            }
+          }
+          list[idx].present = !list[idx].present;
+          saveForDate(date, list);
+          render();
+        };
+        const edit = document.createElement('button');
+        edit.textContent = 'Edit';
+        edit.onclick = () => {
+          const newN = prompt('Edit name', item.name);
+          if(newN && newN.trim()){ list[idx].name = newN.trim(); saveForDate(date,list); render(); }
+        };
+        const del = document.createElement('button');
+        del.textContent = 'Remove';
+        del.onclick = () => { if(confirm('Remove "' + item.name + '" from the list?')){ list.splice(idx,1); saveForDate(date,list); render(); } };
+
+        actionsTd.appendChild(toggle);
+        actionsTd.appendChild(edit);
+        actionsTd.appendChild(del);
+
+        tr.appendChild(nameTd);
+        tr.appendChild(statusTd);
+        tr.appendChild(actionsTd);
+        tbody.appendChild(tr);
+      });
+    }
+
+    addBtn.addEventListener('click', ()=>{
+      const name = newName.value.trim();
+      if(!name) return alert('Enter a name');
+      const date = datePicker.value;
+      const list = loadForDate(date);
+      list.push({name, present:null});
+      saveForDate(date,list);
+      newName.value = '';
+      render();
+    });
+    newName.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ addBtn.click(); } });
+    datePicker.addEventListener('change', ()=>{ autoMarkAbsent(); render(); });
+    exportCsv.addEventListener('click', ()=>{
+      const date = datePicker.value;
+      const list = loadForDate(date);
+      if(list.length === 0) return alert('No data to export for ' + date);
+      const rows = [['Name','Status']];
+      list.forEach(r => rows.push([r.name, r.present ? 'Present' : 'Absent']));
+      const csv = rows.map(r=> r.map(c=> '"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+      const blob = new Blob([csv],{type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `attendance_${date}.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+    markAllPresent.addEventListener('click', ()=>{
+      const date = datePicker.value; const list = loadForDate(date);
+      if(list.length === 0) return alert('No workers to mark');
+      for(const i of list) i.present = true; saveForDate(date,list); render();
+    });
+    markAllAbsent.addEventListener('click', ()=>{
+      const date = datePicker.value; const list = loadForDate(date);
+      if(list.length === 0) return alert('No workers to mark');
+      for(const i of list) i.present = false; saveForDate(date,list); render();
+    });
+    clearDay.addEventListener('click', ()=>{
+      const date = datePicker.value;
+      if(confirm('Clear attendance for ' + date + '? This will remove all names and statuses for this date.')){
+        localStorage.removeItem(storageKey(date)); render();
+      }
+    });
+
+    autoMarkAbsent();
+    render();
+  </script>
+</body>
+</html>
